@@ -2394,6 +2394,12 @@ pub const CLASSES: &[ClassTemplate] = &[
         class_methods: &[],
         instance_methods: &[("dealloc", pixel_buffer_dealloc)],
     },
+    ClassTemplate {
+        name: "AVCaptureMovieFileOutput",
+        superclass: Some("AVCaptureOutput"),
+        class_methods: &[],
+        instance_methods: &[],
+    },
 ];
 
 crate::unsaveable!(host::Feed, "the camera is in use");

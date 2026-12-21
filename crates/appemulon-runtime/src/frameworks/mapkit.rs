@@ -274,4 +274,11 @@ pub const CLASSES: &[ClassTemplate] = &[ClassTemplate {
         ("setDragState:", set_drag_state),
         ("setDragState:animated:", set_drag_state_animated),
     ],
-}];
+    },
+    ClassTemplate {
+        name: "MKReverseGeocoder",
+        superclass: Some("NSObject"),
+        class_methods: &[],
+        instance_methods: &[],
+    },
+];

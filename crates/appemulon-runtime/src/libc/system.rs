@@ -154,6 +154,7 @@ fn sysctlnametomib(m: &mut Machine) {
 fn by_mib(m: &Machine, mib: &[i32]) -> Option<Value> {
     let name = match mib {
         [1, 14, 1, _] => return Some(Value::Bytes(vec![0; 492])),
+        [1, 14, 0, 0] => return Some(Value::Bytes(Vec::new())),
         [4, 17, 0, 18, 3, idx] => return net_iflist(*idx),
         [a, b] => match MIB_NAMES.iter().find(|(k, _)| k == &[*a, *b]) {
             Some((_, n)) => *n,

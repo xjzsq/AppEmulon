@@ -190,6 +190,7 @@ pub struct TableData {
     selected: Option<(u32, u32)>,
     table_header: Id,
     table_footer: Id,
+    background_view: Id,
     header_views: Vec<Id>,
     allows_selection: bool,
     loaded: bool,
@@ -213,6 +214,7 @@ impl Default for TableData {
             selected: None,
             table_header: NIL,
             table_footer: NIL,
+            background_view: NIL,
             header_views: Vec::new(),
             allows_selection: true,
             loaded: false,
@@ -499,6 +501,11 @@ pub fn layout_cells(m: &mut Machine, this: Id) {
         return;
     }
     let b = bounds_of(m, this);
+    let bg = table(m, this).background_view;
+    if bg != NIL {
+        set_frame(m, bg, Rect::new(0.0, 0.0, b.w, b.h));
+        add_subview(m, this, bg);
+    }
     let (ds, th, tf, secs, sep) = {
         let t = table(m, this);
         (t.data_source, t.table_header, t.table_footer, t.sections.clone(), t.separator_style)
@@ -1302,6 +1309,23 @@ macro_rules! table_obj {
 
 table_obj!(table_header, set_table_header, table_header, retain);
 table_obj!(table_footer, set_table_footer, table_footer, retain);
+
+fn table_background_view(m: &mut Machine) {
+    let (this, _sel): (Id, Sel) = m.args();
+    let r = table(m, this).background_view;
+    m.ret_u32(r);
+}
+
+fn table_set_background_view(m: &mut Machine) {
+    let (this, _sel, v): (Id, Sel, Id) = m.args();
+    let v = objc::retain(m, v);
+    let old = std::mem::replace(&mut table(m, this).background_view, v);
+    if old != NIL && old != v {
+        remove_from_superview(m, old);
+    }
+    objc::release(m, old);
+    set_needs_display(m, this);
+}
 table_obj!(data_source, set_data_source, data_source, weak);
 
 fn delegate(m: &mut Machine) {
@@ -1432,7 +1456,7 @@ fn table_dealloc(m: &mut Machine) {
         }
         all.extend(t.header_views.iter().copied());
         all.extend(t.sections.iter().flat_map(|s| [s.header_view, s.footer_view]));
-        all.extend([t.table_header, t.table_footer, t.separator_color]);
+        all.extend([t.table_header, t.table_footer, t.background_view, t.separator_color]);
         crate::foundation::util::release_all(m, &all);
     }
     ext_take::<scroll::ScrollData>(m, this);
@@ -1904,6 +1928,8 @@ pub const CLASSES: &[ClassTemplate] = &[
             ("scrollToNearestSelectedRowAtScrollPosition:animated:", scroll_to_selected),
             ("tableHeaderView", table_header),
             ("setTableHeaderView:", set_table_header),
+            ("backgroundView", table_background_view),
+            ("setBackgroundView:", table_set_background_view),
             ("tableFooterView", table_footer),
             ("setTableFooterView:", set_table_footer),
             ("rowHeight", row_height),

@@ -181,6 +181,10 @@ fn byref_release(m: &mut Machine, p: GuestPtr) {
     m.heap.free(fwd);
 }
 
+fn valid_object(m: &Machine, p: GuestPtr) -> bool {
+    p != 0 && m.mem().is_valid(p, 4) && m.objc.is_class(m.mem().read_u32(p))
+}
+
 fn block_object_assign(m: &mut Machine) {
     let (dst, obj, flags): (GuestPtr, GuestPtr, u32) = m.args();
     let kind = flags & (FIELD_IS_OBJECT | FIELD_IS_BLOCK | FIELD_IS_BYREF | FIELD_IS_WEAK | BYREF_CALLER);
@@ -188,7 +192,11 @@ fn block_object_assign(m: &mut Machine) {
         if kind & FIELD_IS_BLOCK == FIELD_IS_BLOCK && kind & FIELD_IS_WEAK == 0 {
             copy_block(m, obj)
         } else if kind & FIELD_IS_WEAK == 0 && kind & 0x7f == FIELD_IS_OBJECT {
-            objc::retain(m, obj)
+            if valid_object(m, obj) {
+                objc::retain(m, obj)
+            } else {
+                0
+            }
         } else {
             obj
         }

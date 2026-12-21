@@ -170,8 +170,26 @@ pub fn new_dict(m: &mut Machine, pairs: &[(Id, Id)]) -> Id {
     new_dict_of_class(m, cls, pairs)
 }
 
+// Instances get the concrete subclass as their isa, like on a device
+// (__NSDictionaryM), so a category on the abstract NSMutableDictionary does
+// not override the primitives the concrete class owns.
+fn mutable_instance_class(m: &Machine, requested: Class) -> Class {
+    let Some(concrete) = m.objc.class_named("__NSDictionaryM") else {
+        return requested;
+    };
+    let Some(mutable) = m.objc.class_named("NSMutableDictionary") else {
+        return requested;
+    };
+    let is_dict = m.objc.is_class(requested) && m.objc.is_subclass(requested, mutable);
+    if is_dict && m.objc.is_subclass(concrete, requested) {
+        concrete
+    } else {
+        requested
+    }
+}
+
 pub fn new_mutable_dict(m: &mut Machine, pairs: &[(Id, Id)]) -> Id {
-    let cls = objc::class_named(m, "NSMutableDictionary");
+    let cls = m.objc.class_named("__NSDictionaryM").unwrap_or_else(|| objc::class_named(m, "NSMutableDictionary"));
     new_dict_of_class(m, cls, pairs)
 }
 
@@ -183,6 +201,7 @@ fn result_of_class(m: &mut Machine, recv: Id, pairs: &[(Id, Id)]) -> Id {
         objc::raise_exception(m, "NSInvalidArgumentException", &format!("*** -[__NSPlaceholderDictionary initWithObjects:forKeys:count:]: attempt to insert nil key from keys[{i}]"));
     }
     let cls = if m.objc.is_class(recv) { recv } else { isa(m, recv) };
+    let cls = mutable_instance_class(m, cls);
     let o = new_dict_of_class(m, cls, pairs);
     autorelease(m, o)
 }
@@ -201,7 +220,7 @@ fn init_in_place(m: &mut Machine, this: Id, pairs: &[(Id, Id)]) -> Id {
 
 fn alloc(m: &mut Machine) {
     let (cls, _sel): (Class, Sel) = m.args();
-    let o = alloc_object(m, cls);
+    let o = alloc_object(m, mutable_instance_class(m, cls));
     m.objc.set_host(o, DictData::default());
     m.ret_u32(o);
 }
@@ -715,6 +734,17 @@ pub const CLASSES: &[ClassTemplate] = &[
             ("mutableCopyWithZone:", mutable_copy_with_zone),
             ("writeToFile:atomically:", write_to_file),
             ("keysSortedByValueUsingSelector:", keys_sorted_by_selector),
+        ],
+    },
+    ClassTemplate {
+        name: "__NSDictionaryM",
+        superclass: Some("NSMutableDictionary"),
+        class_methods: &[],
+        instance_methods: &[
+            ("objectForKey:", object_for_key),
+            ("setObject:forKey:", set_object_for_key),
+            ("setValue:forKey:", set_value_for_key),
+            ("removeObjectForKey:", remove_object_for_key),
         ],
     },
     ClassTemplate {

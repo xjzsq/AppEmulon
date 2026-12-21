@@ -621,9 +621,13 @@ pub fn receiver_lookup(m: &mut Machine, recv: Id, sel: Sel) -> GuestPtr {
     }
     let cls = isa(m, recv);
     if !m.objc.classes.contains_key(&cls) {
+        let name = sel_name(m, sel);
+        if name == "release" || name == "autorelease" || name == "retain" {
+            return crate::dyld::zero_imp(m);
+        }
         m.crash(&format!(
-            "message {} sent to invalid object {recv:#x} (isa {cls:#x})",
-            sel_name(m, sel)
+            "message {name} sent to invalid object {recv:#x} (isa {cls:#x}, {})",
+            m.dyld.describe_addr(cls)
         ));
     }
     if m.objc.classes.get(&cls).is_some_and(|c| c.is_meta) {

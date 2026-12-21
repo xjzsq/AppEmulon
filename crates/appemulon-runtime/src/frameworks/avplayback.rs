@@ -3256,6 +3256,12 @@ pub const CLASSES: &[ClassTemplate] = &[
     },
     ClassTemplate { name: "CVOpenGLESTextureCache", superclass: Some("NSObject"), class_methods: &[], instance_methods: &[] },
     ClassTemplate { name: "CVOpenGLESTexture", superclass: Some("NSObject"), class_methods: &[], instance_methods: &[("dealloc", texture_dealloc)] },
+    ClassTemplate {
+        name: "AVQueuePlayer",
+        superclass: Some("AVPlayer"),
+        class_methods: &[],
+        instance_methods: &[],
+    },
 ];
 
 #[cfg(test)]

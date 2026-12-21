@@ -327,6 +327,7 @@ pub const DATA_LISTS: &[&[(&str, DataFn)]] = &[
     foundation::undo::DATA,
     foundation::linguistic::DATA,
     devices::DATA,
+    telephony::DATA,
     gamekit_turn::DATA,
     uikit::glkit::DATA,
     social::DATA,

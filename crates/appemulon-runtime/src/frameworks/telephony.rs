@@ -121,6 +121,8 @@ radio_constant!(radio_ehrpd, "CTRadioAccessTechnologyeHRPD");
 radio_constant!(radio_lte, "CTRadioAccessTechnologyLTE");
 
 pub const DATA: &[(&str, crate::frameworks::DataFn)] = &[
+    ("_CTCallStateDialing", ct_state_dialing),
+    ("_CTCallStateDisconnected", ct_state_disconnected),
     ("_CTRadioAccessTechnologyDidChangeNotification", radio_changed),
     ("_CTRadioAccessTechnologyGPRS", radio_gprs),
     ("_CTRadioAccessTechnologyEdge", radio_edge),
@@ -134,6 +136,20 @@ pub const DATA: &[(&str, crate::frameworks::DataFn)] = &[
     ("_CTRadioAccessTechnologyeHRPD", radio_ehrpd),
     ("_CTRadioAccessTechnologyLTE", radio_lte),
 ];
+
+fn ct_state(m: &mut Machine, value: u32) -> GuestPtr {
+    let p = m.alloc_static(4);
+    m.mem_mut().write_u32(p, value);
+    p
+}
+
+fn ct_state_dialing(m: &mut Machine) -> GuestPtr {
+    ct_state(m, 0)
+}
+
+fn ct_state_disconnected(m: &mut Machine) -> GuestPtr {
+    ct_state(m, 3)
+}
 
 pub const CLASSES: &[ClassTemplate] = &[
     ClassTemplate {
