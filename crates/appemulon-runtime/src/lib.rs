@@ -163,6 +163,7 @@ pub struct Options {
     pub skip_unimplemented: bool,
     pub unimplemented: std::collections::HashSet<String>,
     pub unimplemented_imp: u32,
+    pub autoload_slot: Option<u32>,
 }
 
 pub struct GuestUnwind {
@@ -784,7 +785,7 @@ impl Machine {
     }
 
     pub fn run(mut self) -> ! {
-        let mut resume: Option<Box<savestate::Reload>> = None;
+        let mut resume: Option<Box<savestate::Reload>> = self.options.autoload_slot.take().and_then(|slot| savestate::load_request(&mut self, slot)).map(Box::new);
         loop {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match resume.take() {
                 Some(req) => savestate::resume(&mut self, *req),

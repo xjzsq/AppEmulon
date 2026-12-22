@@ -321,10 +321,20 @@ pub fn open_host_window(m: &mut Machine) {
 }
 
 pub fn keep_alive(m: &mut Machine) {
-    let Some(host) = m.fw.uikit.host.as_mut() else {
-        return;
+    let (quit, save) = {
+        let Some(host) = m.fw.uikit.host.as_mut() else {
+            return;
+        };
+        let quit = host.keep_alive();
+        (quit, host.take_suspend_save())
     };
-    if host.keep_alive() {
+    if save {
+        crate::savestate::save_now(m, crate::savestate::AUTOSAVE_SLOT);
+        if let Some(host) = m.fw.uikit.host.as_mut() {
+            host.finish_suspend();
+        }
+    }
+    if quit {
         crate::libc::stdio::flush_all(m);
         std::process::exit(0);
     }

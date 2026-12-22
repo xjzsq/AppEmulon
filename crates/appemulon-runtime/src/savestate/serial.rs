@@ -288,12 +288,12 @@ pub fn file_path(f: &std::fs::File) -> Result<String, String> {
         let s = String::from_utf16_lossy(&buf[..n]);
         Ok(s.strip_prefix(r"\\?\").map(|p| p.to_string()).unwrap_or(s))
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         use std::os::fd::AsRawFd;
         std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string())
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     {
         let _ = f;
         Err("open files cannot be saved on this platform".to_string())

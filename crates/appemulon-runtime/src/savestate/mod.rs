@@ -19,6 +19,9 @@ const SANDBOX_LIMIT: u64 = 512 << 20;
 const SAVE_WAIT: Duration = Duration::from_secs(3);
 const MAIN_HOST_FN: &str = "_UIApplicationMain";
 
+/// Slot 0 is reserved for the automatic save taken when the app is suspended.
+pub const AUTOSAVE_SLOT: u32 = 0;
+
 #[derive(Serialize, Deserialize)]
 struct Core<Fw, Objc, Threads, Files, Fns, Syms> {
     cpu: CpuState,
@@ -342,6 +345,52 @@ fn check_header(m: &Machine, h: &Header) -> Result<(), String> {
         return Err(format!("it was made by a different AppEmulon build ({}), states only load in the build that saved them", h.version));
     }
     Ok(())
+}
+
+/// Saves right now. Only call from the main run loop, where the guest is at a
+/// safe point (that is what `at_safe_point` checks).
+pub fn save_now(m: &mut Machine, slot: u32) {
+    let started = Instant::now();
+    match save(m, slot) {
+        Ok((path, size)) => {
+            crate::libc::write_stderr(format!("[state] autosaved slot {slot} to {} ({:.1} MB, {:.2} s)
+", path.display(), size as f64 / 1048576.0, started.elapsed().as_secs_f64()).as_bytes());
+        }
+        Err(e) => notify(m, &format!("Save state {slot} failed
+{e}")),
+    }
+}
+
+/// Builds the reload request for a slot without unwinding, so the caller can
+/// hand it to `Machine::run`.
+pub fn load_request(m: &mut Machine, slot: u32) -> Option<Reload> {
+    let path = match slot_path(m, slot) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("[autosave] slot path: {e}");
+            return None;
+        }
+    };
+    let f = match std::fs::File::open(&path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("[autosave] open {}: {e}", path.display());
+            return None;
+        }
+    };
+    let h = match read_header(&mut BufReader::new(f)) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("[autosave] header: {e}");
+            return None;
+        }
+    };
+    if let Err(e) = check_header(m, &h) {
+        eprintln!("[autosave] check: {e}");
+        return None;
+    }
+    eprintln!("[autosave] loading {}", path.display());
+    Some(Reload { path: Some(path), slot, notice: None })
 }
 
 fn begin_load(m: &mut Machine, slot: u32) {

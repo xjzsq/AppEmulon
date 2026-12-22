@@ -321,6 +321,7 @@ struct App {
     ui_scale: f32,
     sidebar_hover: Option<u32>,
     suspended: bool,
+    needs_suspend_save: bool,
     kept: Option<context::Suspended>,
 }
 
@@ -616,17 +617,11 @@ impl ApplicationHandler for App {
         // context alive; the emulator blocks in swap() until the surface is
         // back, so the guest never touches a context that is not current.
         #[cfg(target_os = "android")]
-        if let Some(gfx) = self.gfx.take() {
-            match gfx.suspend() {
-                Ok(kept) => {
-                    self.kept = Some(kept);
-                    self.suspended = true;
-                }
-                Err(e) => {
-                    eprintln!("appemulon: cannot keep the GL context: {e}");
-                    std::process::exit(1);
-                }
-            }
+        {
+            self.suspended = true;
+            // The save needs a current GL context, so the surface is detached
+            // only after the runtime has written the autosave.
+            self.needs_suspend_save = true;
         }
         #[cfg(not(target_os = "android"))]
         let _ = (&self.kept, &self.suspended);
@@ -801,6 +796,7 @@ impl Host {
             ui_scale: 1.0,
             sidebar_hover: None,
             suspended: false,
+            needs_suspend_save: false,
             kept: None,
         };
         for _ in 0..200 {
@@ -828,6 +824,28 @@ impl Host {
 
     pub fn keep_alive_period() -> Duration {
         KEEP_ALIVE_PERIOD
+    }
+
+    /// Set once per suspend: the runtime saves the state before the surface is
+    /// detached, then calls `finish_suspend`.
+    pub fn take_suspend_save(&mut self) -> bool {
+        std::mem::take(&mut self.app.needs_suspend_save)
+    }
+
+    /// Detaches the GL context from the (now gone) surface but keeps it.
+    pub fn finish_suspend(&mut self) {
+        if !self.app.suspended {
+            return;
+        }
+        if let Some(gfx) = self.app.gfx.take() {
+            match gfx.suspend() {
+                Ok(kept) => self.app.kept = Some(kept),
+                Err(e) => {
+                    eprintln!("appemulon: cannot keep the GL context: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
     }
 
     pub fn take_state_request(&mut self) -> Option<StateRequest> {
@@ -1031,7 +1049,7 @@ impl Host {
     /// Android: the surface is gone until the activity resumes. Pump events
     /// until then so the guest freezes instead of drawing into nothing.
     fn wait_while_suspended(&mut self) {
-        while self.app.suspended {
+        while self.app.suspended && !self.app.needs_suspend_save {
             if let PumpStatus::Exit(_) = self.event_loop.pump_app_events(Some(Duration::from_millis(16)), &mut self.app) {
                 break;
             }

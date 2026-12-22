@@ -1,4 +1,4 @@
-# AppEmulon 交接文档
+﻿# AppEmulon 交接文档
 
 > 交接基线：`xjzsq/AppEmulon` 的 `main` 分支，commit `c6956a7`（2026-12-23 00:14 +0800）。
 > 上游项目：[SwitchCompagnie/AppEmulon](https://github.com/SwitchCompagnie/AppEmulon) v1.3.5，MIT 许可。

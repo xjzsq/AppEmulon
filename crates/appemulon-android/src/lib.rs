@@ -95,5 +95,11 @@ fn run(ipa: &Path, work: &Path) -> Result<(), String> {
     machine.options.states_dir = Some(data.join("states"));
     machine.options.photos_dir = Some(data.join("photos"));
     let _ = std::fs::create_dir_all(data.join("photos"));
+    // The autosave is written when the app is suspended, but restoring it in a
+    // fresh process currently crashes while rebuilding the guest's GL state, so
+    // it is kept for a future load instead of being applied here.
+    let autosave = data.join("states").join("slot0.state");
+    let age = std::fs::metadata(&autosave).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs());
+    eprintln!("[autosave] {} age={age:?}s", autosave.display());
     machine.run()
 }
