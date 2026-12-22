@@ -260,8 +260,24 @@ fn fixed_to_float(m: &Machine, a: &Attrib, vertices: u32) -> Vec<f32> {
     out
 }
 
+
+/// GLES has no client-side vertex arrays: a bare pointer passed to
+/// glVertexAttribPointer is an offset into the bound buffer, so apps that draw
+/// straight from guest memory render nothing. Desktop GL still allows them.
+fn host_is_gles(m: &Machine) -> bool {
+    static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let v = unsafe { host_gl(m).GetString(gl::VERSION) };
+        if v.is_null() {
+            return false;
+        }
+        let s = unsafe { std::ffi::CStr::from_ptr(v as *const std::ffi::c_char) };
+        s.to_string_lossy().contains("OpenGL ES")
+    })
+}
+
 pub fn issue(m: &mut Machine, mode: u32, call: &Call, attribs: &[(u32, Attrib)]) {
-    let streaming = m.fw.gles.vao != 0;
+    let streaming = m.fw.gles.vao != 0 || host_is_gles(m);
     let elem_buf = m.fw.gles.element_buffer();
     let needs_stream = streaming && attribs.iter().any(|(_, a)| a.buffer == 0);
     let has_fixed = attribs.iter().any(|(_, a)| a.buffer == 0 && a.ty == gl::FIXED);
@@ -403,7 +419,7 @@ fn es2_draw(m: &mut Machine, mode: u32, call: Call) {
     for i in &unread {
         unsafe { host_gl(m).DisableVertexAttribArray(*i) };
     }
-    issue(m, mode, &call, if vao == 0 { &[] } else { &attribs });
+    issue(m, mode, &call, if vao == 0 && !host_is_gles(m) { &[] } else { &attribs });
     for i in &unread {
         unsafe { host_gl(m).EnableVertexAttribArray(*i) };
     }

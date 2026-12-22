@@ -6,6 +6,7 @@ members = [
     "crates/appemulon-cpu",
     "crates/appemulon-runtime",
     "crates/appemulon-host",
+    "crates/appemulon-android",
 ]
 
 [workspace.package]

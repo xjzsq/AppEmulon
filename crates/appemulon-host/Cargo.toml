@@ -5,11 +5,13 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-winit = "0.30.13"
+winit = { version = "0.30.13", features = ["android-native-activity"] }
 raw-window-handle = "0.6.2"
+ab_glyph = "0.2.32"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 notify-rust = "4.17"
 gilrs = "0.11.2"
-ab_glyph = "0.2.32"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 glutin = "0.32.3"

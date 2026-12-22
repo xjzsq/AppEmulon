@@ -1,0 +1,7 @@
+build/
+app/build/
+local.properties
+.gradle/
+app/src/main/jniLibs/*/libappemulon.so
+app/src/main/jniLibs/*/libc++_shared.so
+app/src/main/assets/*.ipa

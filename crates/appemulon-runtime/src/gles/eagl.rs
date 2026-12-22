@@ -234,12 +234,12 @@ fn wait_for_vsync(m: &mut Machine) {
 fn present_renderbuffer(m: &mut Machine) {
     let (_this, _sel, _target): (Id, Sel, u32) = m.args();
     if m.fw.gles.current_context == 0 {
-        m.ret_bool(false);
+            m.ret_bool(false);
         return;
     }
     let rb = current_binding(m, gl::RENDERBUFFER_BINDING) as u32;
     let Some(&fbo) = m.fw.gles.rb_attachment.get(&rb) else {
-        m.ret_bool(false);
+            m.ret_bool(false);
         return;
     };
     let (w, h) = m.fw.gles.rb_size.get(&rb).copied().unwrap_or((0, 0));

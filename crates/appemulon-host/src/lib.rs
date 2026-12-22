@@ -29,6 +29,22 @@ mod context;
 mod context;
 
 use context::Gfx;
+
+#[cfg(target_os = "android")]
+static ANDROID_APP: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
+
+/// Hands the Android activity handle to the host, which needs it to build its
+/// event loop. Must be called from `android_main` before the guest starts.
+#[cfg(target_os = "android")]
+pub fn set_android_app(app: winit::platform::android::activity::AndroidApp) {
+    let _ = ANDROID_APP.set(app);
+}
+
+#[cfg(target_os = "android")]
+fn android_app() -> Option<winit::platform::android::activity::AndroidApp> {
+    ANDROID_APP.get().cloned()
+}
+
 use std::ffi::CString;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -333,14 +349,35 @@ impl App {
             .with_title(self.title.clone())
             .with_resizable(false)
             .with_inner_size(self.window_size());
-        Gfx::create(el, attrs)
+        let gfx = Gfx::create(el, attrs)?;
+        if self.monitor.is_none() {
+            // Android: the activity decides the window size, so fit the game to it.
+            let size = gfx.window.inner_size();
+            self.monitor = Some(size);
+            let fit = (size.height as f64 / self.height.max(1) as f64).ceil();
+            self.render_scale = self.render_scale.max(1).max(fit as u32);
+        }
+        Ok(gfx)
+    }
+
+    /// Where the game is drawn inside the window, so touch and mouse land in
+    /// the same place. On the desktop the window hugs the game, so the offsets
+    /// are the sidebar and zero.
+    fn game_rect(&self) -> (i32, i32, u32, u32) {
+        let (aw, ah) = self.game_area();
+        let (awi, ahi) = (aw as i32, ah as i32);
+        let sidebar = SIDEBAR as i32;
+        let (vw, vh) = self.gfx.as_ref().map(|g| g.window.inner_size()).map(|p| (p.width as i32, p.height as i32)).unwrap_or((sidebar + awi, ahi));
+        let ox = sidebar + ((vw - sidebar - awi) / 2).max(0);
+        let oy = ((vh - ahi) / 2).max(0);
+        (ox, oy, aw, ah)
     }
 
     fn normalized_cursor(&self) -> (f32, f32) {
-        let (aw, ah) = self.game_area();
+        let (ox, oy, aw, ah) = self.game_rect();
         let (w, h) = (aw as f64, ah as f64);
-        let x = (self.cursor.x - SIDEBAR as f64).clamp(0.0, w - 1.0);
-        let y = self.cursor.y.clamp(0.0, h - 1.0);
+        let x = (self.cursor.x - ox as f64).clamp(0.0, w - 1.0);
+        let y = (self.cursor.y - oy as f64).clamp(0.0, h - 1.0);
         ((x / w) as f32, (y / h) as f32)
     }
 
@@ -500,6 +537,7 @@ impl App {
     }
 }
 
+#[allow(dead_code)]
 fn named_key(n: &winit::keyboard::NamedKey) -> String {
     use winit::keyboard::NamedKey;
     match n {
@@ -512,6 +550,7 @@ fn named_key(n: &winit::keyboard::NamedKey) -> String {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn key_name(event: &winit::event::KeyEvent, shift: bool) -> Option<String> {
     use winit::keyboard::{Key, NamedKey};
     use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -530,6 +569,13 @@ fn key_name(event: &winit::event::KeyEvent, shift: bool) -> Option<String> {
         }
         _ => None,
     }
+}
+
+// Android sends no hardware keyboard events worth translating; the on-screen
+// controls cover what the guest needs.
+#[cfg(target_os = "android")]
+fn key_name(_event: &winit::event::KeyEvent, _shift: bool) -> Option<String> {
+    None
 }
 
 fn host_key(name: &str) -> Option<HostKey> {
@@ -580,6 +626,19 @@ impl ApplicationHandler for App {
                 if !f {
                     self.held_keys.clear();
                     self.controls.release_keys(&mut self.events);
+                }
+            }
+            WindowEvent::Touch(touch) => {
+                self.cursor = PhysicalPosition::new(touch.location.x, touch.location.y);
+                let phase = match touch.phase {
+                    winit::event::TouchPhase::Started => Some(TouchPhase::Began),
+                    winit::event::TouchPhase::Moved => Some(TouchPhase::Moved),
+                    winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => Some(TouchPhase::Ended),
+                };
+                if let Some(phase) = phase {
+                    let (x, y) = self.normalized_cursor();
+                    self.events.push(HostEvent::Touch { phase, x, y });
+                    self.redraw = true;
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -654,6 +713,13 @@ const QUIT_GRACE: Duration = Duration::from_millis(1500);
 
 impl Host {
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, String> {
+        #[cfg(target_os = "android")]
+        let mut event_loop = {
+            use winit::platform::android::EventLoopBuilderExtAndroid;
+            let app = android_app().ok_or("the Android activity handle was not registered")?;
+            EventLoop::builder().with_android_app(app).build().map_err(|e| format!("event loop: {e}"))?
+        };
+        #[cfg(not(target_os = "android"))]
         let mut event_loop = EventLoop::new().map_err(|e| format!("event loop: {e}"))?;
         let mut app = App {
             title: title.to_string(),
@@ -1083,9 +1149,10 @@ impl Host {
         if w <= 0 || h <= 0 {
             return;
         }
-        let (aw, ah) = self.app.game_area();
+        let (ox, oy, aw, ah) = self.app.game_rect();
         let (aw, ah) = (aw as i32, ah as i32);
         let s = SIDEBAR as i32;
+        let vh = self.app.gfx.as_ref().map(|g| g.window.inner_size()).map(|p| p.height as i32).unwrap_or(ah);
         let icon = ICON as i32;
         let g = &self.gl;
         unsafe {
@@ -1104,13 +1171,13 @@ impl Host {
             g.BindFramebuffer(gl::READ_FRAMEBUFFER, game);
             g.BindFramebuffer(gl::DRAW_FRAMEBUFFER, 0);
             if game_tex != 0 && self.chrome.filter.is_some() {
-                self.filter_game(game_tex, (w, h), (s, 0, aw, ah));
+                self.filter_game(game_tex, (w, h), (ox, oy, aw, ah));
             } else {
                 let filter = if (aw, ah) == (w, h) { gl::NEAREST } else { gl::LINEAR };
-                g.BlitFramebuffer(0, 0, w, h, s, 0, s + aw, ah, gl::COLOR_BUFFER_BIT, filter);
+                g.BlitFramebuffer(0, 0, w, h, ox, oy, ox + aw, oy + ah, gl::COLOR_BUFFER_BIT, filter);
             }
             g.Enable(gl::SCISSOR_TEST);
-            g.Scissor(0, 0, s, ah);
+            g.Scissor(0, 0, s, vh.max(ah));
             g.ClearColor(SIDEBAR_BG[0] as f32 / 255.0, SIDEBAR_BG[1] as f32 / 255.0, SIDEBAR_BG[2] as f32 / 255.0, 1.0);
             g.Clear(gl::COLOR_BUFFER_BIT);
             g.Disable(gl::SCISSOR_TEST);
@@ -1206,6 +1273,12 @@ impl Host {
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn system_notification(app_name: &str, title: &str, body: &str, _icon: Option<&std::path::Path>) {
+    eprintln!("notification [{app_name}] {title}: {body}");
+}
+
+#[cfg(not(target_os = "android"))]
 pub fn system_notification(app_name: &str, title: &str, body: &str, icon: Option<&std::path::Path>) {
     let app_name = app_name.to_string();
     let title = title.to_string();

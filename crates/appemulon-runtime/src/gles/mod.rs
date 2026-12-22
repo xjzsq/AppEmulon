@@ -1757,13 +1757,66 @@ fn shader_binary(m: &mut Machine) {
     set_error(m, gl::INVALID_ENUM);
 }
 
+
+/// ESSL1 demands that \`#extension\` come before any non-preprocessor token.
+/// iOS drivers let games put them mid-file; Android's translator refuses. Move
+/// every extension directive up to just under \`#version\`.
+fn hoist_extensions(src: Vec<u8>) -> Vec<u8> {
+    let text = String::from_utf8_lossy(&src).into_owned();
+    if !text.contains("#extension") && !text.contains("precision ") {
+        return src;
+    }
+    let mut exts: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    let mut in_head = true;
+    for line in text.split('\n') {
+        let t = line.trim_start();
+        if t.starts_with("#extension") {
+            exts.push(line.to_string());
+            continue;
+        }
+        // iOS lets the two stages pick different default precisions for the
+        // same uniform; the Android linker refuses to link such a pair. Give
+        // every stage the same default, which ES3 hardware supports anyway.
+        if t.starts_with("precision ") {
+            lines.push(line.replace("mediump", "highp").replace("lowp", "highp"));
+            in_head = false;
+            continue;
+        }
+        if in_head {
+            let pre = t.is_empty() || t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') || t.starts_with('#');
+            if pre {
+                lines.push(line.to_string());
+                continue;
+            }
+            in_head = false;
+        }
+        lines.push(line.to_string());
+    }
+    let at = lines.iter().position(|l| l.trim_start().starts_with("#version")).map(|i| i + 1).unwrap_or(0);
+    let mut out = Vec::with_capacity(src.len() + 64);
+    for l in &lines[..at] {
+        out.extend_from_slice(l.as_bytes());
+        out.push(b'\n');
+    }
+    for e in &exts {
+        out.extend_from_slice(e.as_bytes());
+        out.push(b'\n');
+    }
+    for l in &lines[at..] {
+        out.extend_from_slice(l.as_bytes());
+        out.push(b'\n');
+    }
+    out
+}
+
 fn shader_source(m: &mut Machine) {
     let (shader, count, strings, lengths): (u32, i32, GuestPtr, GuestPtr) = m.args();
     if !require_context(m) {
         return;
     }
     let src = gather_source(m, count, strings, lengths);
-    let src = scale::rewrite_shader(m, shader, src);
+    let src = hoist_extensions(src);
     let ptr = src.as_ptr() as *const GLchar;
     let len = src.len() as i32;
     unsafe { host_gl(m).ShaderSource(shader, 1, &ptr, &len) };

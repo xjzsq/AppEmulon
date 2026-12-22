@@ -1,0 +1,20 @@
+[package]
+name = "appemulon-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "appemulon"
+crate-type = ["cdylib"]
+
+[dependencies]
+appemulon-macho = { path = "../appemulon-macho" }
+appemulon-host = { path = "../appemulon-host" }
+appemulon-runtime = { path = "../appemulon-runtime" }
+winit = { version = "0.30.13", features = ["android-native-activity"] }
+ndk = "0.9"
+zip.workspace = true
+
+[lints]
+workspace = true
