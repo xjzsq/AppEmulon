@@ -320,6 +320,8 @@ struct App {
     held_keys: std::collections::HashMap<winit::keyboard::PhysicalKey, String>,
     ui_scale: f32,
     sidebar_hover: Option<u32>,
+    suspended: bool,
+    kept: Option<context::Suspended>,
 }
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
@@ -610,17 +612,40 @@ fn host_key(name: &str) -> Option<HostKey> {
 
 impl ApplicationHandler for App {
     fn suspended(&mut self, _el: &ActiveEventLoop) {
-        // Android destroys the surface once the activity stops, and winit
-        // cannot build a second event loop in this process. Our renderer owns
-        // the context through glutin and cannot re-attach to a new surface, so
-        // leave now and let the system start the app fresh on return.
+        // Android destroys the surface once the activity stops. Keep the GL
+        // context alive; the emulator blocks in swap() until the surface is
+        // back, so the guest never touches a context that is not current.
         #[cfg(target_os = "android")]
-        std::process::exit(0);
+        if let Some(gfx) = self.gfx.take() {
+            match gfx.suspend() {
+                Ok(kept) => {
+                    self.kept = Some(kept);
+                    self.suspended = true;
+                }
+                Err(e) => {
+                    eprintln!("appemulon: cannot keep the GL context: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = (&self.kept, &self.suspended);
     }
 
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.gfx.is_none() && self.error.is_none() {
-            match self.create(el) {
+            let attempt = match self.kept.take() {
+                Some(kept) => {
+                    let attrs = WindowAttributes::default()
+                        .with_title(self.title.clone())
+                        .with_resizable(false)
+                        .with_inner_size(self.window_size());
+                    self.suspended = false;
+                    context::Gfx::resume(el, kept, attrs)
+                }
+                None => self.create(el),
+            };
+            match attempt {
                 Ok(g) => {
                     self.ui_scale = g.window.scale_factor() as f32;
                     self.gfx = Some(g);
@@ -775,6 +800,8 @@ impl Host {
             held_keys: std::collections::HashMap::new(),
             ui_scale: 1.0,
             sidebar_hover: None,
+            suspended: false,
+            kept: None,
         };
         for _ in 0..200 {
             if app.gfx.is_some() || app.error.is_some() {
@@ -970,6 +997,7 @@ impl Host {
     }
 
     pub fn keep_alive(&mut self) -> bool {
+        self.wait_while_suspended();
         let now = Instant::now();
         if now.duration_since(self.last_pump) < KEEP_ALIVE_PERIOD {
             return false;
@@ -999,6 +1027,16 @@ impl Host {
         false
     }
 
+
+    /// Android: the surface is gone until the activity resumes. Pump events
+    /// until then so the guest freezes instead of drawing into nothing.
+    fn wait_while_suspended(&mut self) {
+        while self.app.suspended {
+            if let PumpStatus::Exit(_) = self.event_loop.pump_app_events(Some(Duration::from_millis(16)), &mut self.app) {
+                break;
+            }
+        }
+    }
 
     pub fn set_render_scale(&mut self, scale: u32) {
         if scale.max(1) == self.app.render_scale {
@@ -1278,6 +1316,7 @@ impl Host {
     }
 
     pub fn swap(&mut self) {
+        self.wait_while_suspended();
         if self.turbo && self.last_swap.elapsed() < TURBO_SWAP_PERIOD {
             self.splash = None;
             return;

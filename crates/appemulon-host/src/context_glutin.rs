@@ -1,7 +1,7 @@
 use glutin::config::{ConfigTemplateBuilder, GlConfig};
 use glutin::context::{ContextApi, ContextAttributesBuilder, PossiblyCurrentContext, Version};
 use glutin::display::{GetGlDisplay, GlDisplay};
-use glutin::prelude::{GlSurface, NotCurrentGlContext};
+use glutin::prelude::{GlSurface, NotCurrentGlContext, PossiblyCurrentGlContext};
 use glutin::surface::{Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface};
 use glutin_winit::{ApiPreference, DisplayBuilder};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -27,7 +27,40 @@ fn new_context(config: &glutin::config::Config, handle: RawWindowHandle) -> Resu
     unsafe { config.display().create_context(config, &ctx_attrs) }.map_err(|e| format!("OpenGL ES 3.0 context unavailable on this GPU driver: {e}"))
 }
 
+/// The GL context, kept alive while the activity has no surface.
+pub struct Suspended {
+    context: glutin::context::NotCurrentContext,
+    config: glutin::config::Config,
+}
+
 impl Gfx {
+    /// Detaches from the window surface but keeps the context, so everything
+    /// the guest created in it (textures, framebuffers, programs) survives.
+    pub fn suspend(self) -> Result<Suspended, String> {
+        let Gfx { window, surface, context, config } = self;
+        let context = context.make_not_current().map_err(|e| format!("make not current: {e}"))?;
+        drop(surface);
+        drop(window);
+        Ok(Suspended { context, config })
+    }
+
+    /// Attaches the kept context to a fresh window surface.
+    pub fn resume(el: &ActiveEventLoop, kept: Suspended, attrs: WindowAttributes) -> Result<Gfx, String> {
+        let Suspended { context, config } = kept;
+        let window = el.create_window(attrs).map_err(|e| format!("window creation failed: {e}"))?;
+        let handle = window.window_handle().map_err(|e| format!("window handle: {e}"))?.as_raw();
+        let size = window.inner_size();
+        let surf_attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(
+            handle,
+            NonZeroU32::new(size.width.max(1)).expect("width"),
+            NonZeroU32::new(size.height.max(1)).expect("height"),
+        );
+        let surface = unsafe { config.display().create_window_surface(&config, &surf_attrs) }.map_err(|e| format!("surface: {e}"))?;
+        let context = context.make_current(&surface).map_err(|e| format!("make current: {e}"))?;
+        let _ = surface.set_swap_interval(&context, SwapInterval::Wait(NonZeroU32::new(1).expect("one")));
+        Ok(Gfx { window, surface, context, config })
+    }
+
     pub fn create(el: &ActiveEventLoop, attrs: WindowAttributes) -> Result<Gfx, String> {
         let template = ConfigTemplateBuilder::new().with_alpha_size(8).with_depth_size(24).with_stencil_size(8);
         let (window, config) = DisplayBuilder::new()
