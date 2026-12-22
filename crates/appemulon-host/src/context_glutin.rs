@@ -101,6 +101,7 @@ impl Gfx {
         let _ = self.surface.set_swap_interval(&self.context, interval);
     }
 
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn resize(&self, size: PhysicalSize<u32>) {
         self.surface.resize(&self.context, NonZeroU32::new(size.width.max(1)).expect("width"), NonZeroU32::new(size.height.max(1)).expect("height"));
     }

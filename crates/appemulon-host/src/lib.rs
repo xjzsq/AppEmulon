@@ -322,15 +322,28 @@ struct App {
     sidebar_hover: Option<u32>,
 }
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const SCREEN_MARGIN_W: u32 = 40;
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const SCREEN_MARGIN_H: u32 = 110;
 
 impl App {
     fn scale(&self) -> f64 {
         let Some(m) = self.monitor else { return 1.0 };
-        let avail_w = m.width.saturating_sub(SCREEN_MARGIN_W + SIDEBAR).max(100) as f64;
-        let avail_h = m.height.saturating_sub(SCREEN_MARGIN_H).max(100) as f64;
-        (avail_w / self.width.max(1) as f64).min(avail_h / self.height.max(1) as f64).min(self.render_scale.max(1) as f64)
+        // Desktop keeps a margin for the window chrome and never upscales past
+        // the requested render scale. Android's window is the whole screen, so
+        // the game grows to touch one edge and the other stays black.
+        #[cfg(target_os = "android")]
+        let (avail_w, avail_h) = (m.width.max(1) as f64, m.height.max(1) as f64);
+        #[cfg(not(target_os = "android"))]
+        let (avail_w, avail_h) = (
+            m.width.saturating_sub(SCREEN_MARGIN_W + SIDEBAR).max(100) as f64,
+            m.height.saturating_sub(SCREEN_MARGIN_H).max(100) as f64,
+        );
+        let fit = (avail_w / self.width.max(1) as f64).min(avail_h / self.height.max(1) as f64);
+        #[cfg(not(target_os = "android"))]
+        let fit = fit.min(self.render_scale.max(1) as f64);
+        fit
     }
 
     fn game_area(&self) -> (u32, u32) {
@@ -1215,10 +1228,13 @@ impl Host {
         if let Some(m) = self.app.gfx.as_ref().and_then(|g| g.window.current_monitor()).map(|m| m.size()).filter(|s| s.width > 0 && s.height > 0) {
             self.app.monitor = Some(m);
         }
-        let size = self.app.window_size();
-        if let Some(g) = &self.app.gfx {
-            let _ = g.window.request_inner_size(size);
-            g.resize(size);
+        #[cfg(not(target_os = "android"))]
+        {
+            let size = self.app.window_size();
+            if let Some(g) = &self.app.gfx {
+                let _ = g.window.request_inner_size(size);
+                g.resize(size);
+            }
         }
     }
 
