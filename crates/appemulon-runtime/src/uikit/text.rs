@@ -182,9 +182,25 @@ fn system_font(bold: bool) -> Option<&'static (std::path::PathBuf, Vec<u8>)> {
     let cell = if bold { &BOLD } else { &REGULAR };
     cell.get_or_init(|| {
         let names: &[&str] = if bold {
-            &["arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"]
+            &[
+                "arialbd.ttf",
+                "Arial Bold.ttf",
+                "DejaVuSans-Bold.ttf",
+                "LiberationSans-Bold.ttf",
+                "Roboto-Bold.ttf",
+                "DroidSans-Bold.ttf",
+                "MiuiEx-Bold.ttf",
+            ]
         } else {
-            &["arial.ttf", "Arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
+            &[
+                "arial.ttf",
+                "Arial.ttf",
+                "DejaVuSans.ttf",
+                "LiberationSans-Regular.ttf",
+                "Roboto-Regular.ttf",
+                "RobotoStatic-Regular.ttf",
+                "DroidSans.ttf",
+            ]
         };
         let dirs = [
             std::env::var("WINDIR").map(|w| format!("{w}\\Fonts")).unwrap_or_default(),
@@ -192,6 +208,9 @@ fn system_font(bold: bool) -> Option<&'static (std::path::PathBuf, Vec<u8>)> {
             "/Library/Fonts".into(),
             "/usr/share/fonts/truetype/dejavu".into(),
             "/usr/share/fonts/truetype/liberation".into(),
+            "/system/fonts".into(),
+            "/product/fonts".into(),
+            "/system/ext/fonts".into(),
         ];
         for d in dirs.iter().filter(|d| !d.is_empty()) {
             for n in names {
@@ -220,6 +239,11 @@ const CJK_FONTS: &[&str] = &[
     "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+    "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/NotoSansCJK.ttc",
+    "/system/fonts/NotoSansSC-Regular.otf",
+    "/system/fonts/DroidSansFallback.ttf",
+    "/system/fonts/MiSansVF.ttf",
 ];
 
 fn fallback_faces() -> &'static [ttf_parser::Face<'static>] {

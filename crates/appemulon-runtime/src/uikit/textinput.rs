@@ -226,8 +226,14 @@ fn show_keyboard(m: &mut Machine) {
     }
     let info = keyboard_info(m, true);
     post(m, "UIKeyboardWillShowNotification", NIL, info);
-    m.fw.uikit.keyboard.visible = true;
-    m.fw.uikit.overlay.dirty = true;
+    // Android: keep the guest's notifications so its state machine stays sane,
+    // but never draw the emulated keyboard. On a phone it covers the game and
+    // there is no way to dismiss it.
+    #[cfg(not(target_os = "android"))]
+    {
+        m.fw.uikit.keyboard.visible = true;
+        m.fw.uikit.overlay.dirty = true;
+    }
     post(m, "UIKeyboardDidShowNotification", NIL, info);
 }
 

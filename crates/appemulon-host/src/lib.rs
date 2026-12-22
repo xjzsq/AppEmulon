@@ -366,9 +366,11 @@ impl App {
         if self.monitor.is_none() {
             // Android: the activity decides the window size, so fit the game to it.
             let size = gfx.window.inner_size();
-            self.monitor = Some(size);
-            let fit = (size.height as f64 / self.height.max(1) as f64).ceil();
-            self.render_scale = self.render_scale.max(1).max(fit as u32);
+            if size.width > 0 && size.height > 0 {
+                self.monitor = Some(size);
+                let fit = (size.height as f64 / self.height.max(1) as f64).ceil();
+                self.render_scale = self.render_scale.max(1).max(fit as u32);
+            }
         }
         Ok(gfx)
     }
@@ -607,6 +609,15 @@ fn host_key(name: &str) -> Option<HostKey> {
 }
 
 impl ApplicationHandler for App {
+    fn suspended(&mut self, _el: &ActiveEventLoop) {
+        // Android destroys the surface once the activity stops, and winit
+        // cannot build a second event loop in this process. Our renderer owns
+        // the context through glutin and cannot re-attach to a new surface, so
+        // leave now and let the system start the app fresh on return.
+        #[cfg(target_os = "android")]
+        std::process::exit(0);
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.gfx.is_none() && self.error.is_none() {
             match self.create(el) {
@@ -633,7 +644,17 @@ impl ApplicationHandler for App {
                 self.ui_scale = scale_factor as f32;
                 self.redraw = true;
             }
-            WindowEvent::RedrawRequested | WindowEvent::Resized(_) | WindowEvent::Occluded(false) => self.redraw = true,
+            WindowEvent::Resized(size) => {
+                // Android hands out the surface size only once it exists; until
+                // then the window reports zero and the game would scale to nothing.
+                #[cfg(target_os = "android")]
+                if size.width > 0 && size.height > 0 {
+                    self.monitor = Some(size);
+                }
+                self.redraw = true;
+            }
+            WindowEvent::RedrawRequested | WindowEvent::Occluded(false) => self.redraw = true,
+
             WindowEvent::Focused(f) => {
                 self.focused = f;
                 if !f {

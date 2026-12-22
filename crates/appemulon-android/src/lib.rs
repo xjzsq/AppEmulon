@@ -10,6 +10,13 @@ const IPA_ASSET: &str = "fish-patched.ipa";
 
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
+    // The activity can be recreated inside a live process; winit only ever
+    // allows one event loop per process, so a second boot has to restart the
+    // process instead of panicking.
+    static BOOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if BOOTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        std::process::exit(0);
+    }
     appemulon_host::set_android_app(app.clone());
     let data = app.internal_data_path().unwrap_or_else(|| PathBuf::from("."));
     let _ = std::fs::create_dir_all(&data);

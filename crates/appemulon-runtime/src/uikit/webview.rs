@@ -78,6 +78,12 @@ fn with_browser_headers(m: &mut Machine, req: Id) -> Id {
 
 fn webview_load_request(m: &mut Machine) {
     let (this, _sel, req): (Id, Sel, Id) = m.args();
+    // Android: the ad SDKs open a full-screen web view that ends up covering
+    // the game with black. There is nothing to show offline anyway.
+    if cfg!(target_os = "android") {
+        let _ = (this, req);
+        return;
+    }
     let req = with_browser_headers(m, req);
     super::webview::web_remember_request(m, this, req);
     let delegate = webview(m, this).delegate;

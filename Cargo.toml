@@ -39,6 +39,9 @@ opt-level = 3
 opt-level = 0
 debug = 0
 
+[profile.release]
+strip = "symbols"
+
 [profile.fast]
 inherits = "release"
 incremental = true
