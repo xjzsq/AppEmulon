@@ -14,7 +14,11 @@ function Resolve-Ndk {
     if ($env:ANDROID_NDK_HOME) { return $env:ANDROID_NDK_HOME }
     $sdk = $env:ANDROID_HOME
     if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
-    if (-not $sdk) { throw 'Set ANDROID_NDK_HOME or ANDROID_HOME' }
+    if (-not $sdk) {
+        # Android Studio's default SDK location
+        $sdk = if ($env:OS -eq 'Windows_NT') { Join-Path $env:LOCALAPPDATA 'Android\Sdk' } else { Join-Path $HOME 'Android/Sdk' }
+    }
+    if (-not (Test-Path $sdk)) { throw 'Set ANDROID_NDK_HOME or ANDROID_HOME' }
     $ndks = Join-Path $sdk 'ndk'
     if (-not (Test-Path $ndks)) { throw "No NDK under $ndks" }
     $newest = Get-ChildItem $ndks -Directory | Sort-Object { [version]($_.Name -replace '[^0-9.].*$', '') } -Descending | Select-Object -First 1
@@ -26,6 +30,7 @@ $isWindows = $env:OS -eq 'Windows_NT'
 $hostTag = if ($isWindows) { 'windows-x86_64' } elseif ($IsLinux) { 'linux-x86_64' } else { 'darwin-x86_64' }
 $bin = Join-Path $ndk "toolchains\llvm\prebuilt\$hostTag\bin"
 $ext = if ($isWindows) { '.cmd' } else { '' }
+$env:PATH = "$bin;$env:PATH"
 $lib = Join-Path $ndk "toolchains\llvm\prebuilt\$hostTag\sysroot\usr\lib"
 
 $repo = Split-Path -Parent $PSScriptRoot

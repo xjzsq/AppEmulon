@@ -1,6 +1,17 @@
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
 
+# Android targets. The linker names resolve through the NDK bin directory,
+# which android/build-rust.ps1 puts on PATH; Cargo cannot express a
+# machine-independent absolute path here.
+[target.aarch64-linux-android]
+linker = "aarch64-linux-android26-clang.cmd"
+ar = "llvm-ar.exe"
+
+[target.x86_64-linux-android]
+linker = "x86_64-linux-android26-clang.cmd"
+ar = "llvm-ar.exe"
+
 [alias]
 fast = "build --profile fast -p appemulon --bin appemulon"
 fast-test = "test --profile test -p appemulon-runtime --lib"
